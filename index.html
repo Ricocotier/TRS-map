@@ -210,7 +210,7 @@ $("imp").onclick=async()=>{if(map.getZoom()<15){alert("Zoomez sur un quartier av
 map.createPane("roads").style.zIndex=350;
 const canvas=L.canvas({pane:"roads"}),roads=L.layerGroup().addTo(map),ways=new Map();
 let done=[],sig="",busy=false;
-function paint(){if(map.getZoom()<16){roads.clearLayers();sig="";return}
+function paint(){if(map.getZoom()<15){roads.clearLayers();sig="";return}
  const cams=zones.filter(z=>z.cam&&!z.off),view=map.getBounds().pad(.1);
  const fixes=zones.filter(z=>z.line),on=(p,safe)=>fixes.some(z=>!!z.safe==safe&&z.line.slice(1).some((b,i)=>segDist(p,z.line[i],b)<5));
  const next=JSON.stringify([fixes.map(z=>[z.safe,z.line]),cams.map(z=>z.ring||[z.c,z.r]),ways.size,view]);if(next==sig)return;sig=next;roads.clearLayers();
@@ -222,12 +222,18 @@ function paint(){if(map.getZoom()<16){roads.clearLayers();sig="";return}
    for(let k=1;k<=n;k++){const at=f=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],mid=at((k-.5)/n),r=on(mid,false)||(!on(mid,true)&&near.some(c=>dist(mid,c.z)==0));
     if(red!==null&&r!==red){flush();run=[run.at(-1)]}red=r;run.push(at(k/n))}});
   flush()})}
-async function fetchRoads(){paint();if(busy||map.getZoom()<16||done.some(b=>b.contains(map.getBounds())))return;
- busy=true;const b=map.getBounds().pad(.3),box=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].join(",");
- try{const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:new URLSearchParams({data:`[out:json][timeout:25];way["highway"]["highway"!~"^(motorway|motorway_link|trunk|trunk_link|proposed|construction)$"](${box});out geom;`})});
+const keep=(id,pts)=>ways.set(id,{pts,b:L.latLngBounds(pts)});
+const restored=(async()=>{try{const c=await caches.open("rues");for(const k of await c.keys()){const d=await(await c.match(k)).json();
+ if(Date.now()-d.t>2592e6){await c.delete(k);continue}d.w.forEach(w=>keep(...w));done.push(L.latLngBounds(d.b))}}catch(e){console.warn(e)}})();
+const say=t=>{if(me===undefined)$("info").textContent=t};
+async function fetchRoads(){await restored;paint();if(map.getZoom()<15){say("Zoomez davantage pour voir les rues en vert et rouge.");return}if(busy||done.some(b=>b.contains(map.getBounds())))return;
+ busy=true;say("Chargement des rues…");const b=map.getBounds().pad(.3),box=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].join(",");
+ try{const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:new URLSearchParams({data:`[out:json][timeout:25];way["highway"]["highway"!~"^(motorway|motorway_link|trunk|trunk_link|proposed|construction)$"]["footway"!~"^(sidewalk|crossing)$"](${box});out skel geom;`})});
   if(!r.ok)throw Error(r.status);
-  (await r.json()).elements.forEach(e=>{const pts=e.geometry.map(g=>[g.lat,g.lon]);ways.set(e.id,{pts,b:L.latLngBounds(pts)})});done.push(b);busy=false;fetchRoads()}
- catch(e){console.warn(e);setTimeout(()=>{busy=false},15000)}}
+  const w=(await r.json()).elements.map(e=>[e.id,e.geometry.map(g=>[g.lat,g.lon])]);w.forEach(x=>keep(...x));done.push(b);
+  try{await(await caches.open("rues")).put("rues-"+Date.now(),new Response(JSON.stringify({t:Date.now(),b:[[b.getSouth(),b.getWest()],[b.getNorth(),b.getEast()]],w})))}catch(e){console.warn(e)}
+  busy=false;say("Rues chargées : "+ways.size+" tronçons.");fetchRoads()}
+ catch(e){say("Rues indisponibles ("+e.message+"). Nouvel essai dans 15 secondes.");setTimeout(()=>{busy=false;fetchRoads()},15000)}}
 map.on("moveend",fetchRoads);
 syncCats();draw();
 // propriétaire : appareil ouvert une fois avec ?edit ; seul le jeton permet de publier
