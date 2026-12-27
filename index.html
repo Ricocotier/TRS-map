@@ -129,6 +129,14 @@ function menu(z,at){const box=document.createElement("div"),h=document.createEle
   sel.onchange=()=>{setCat(z,sel.value);map.closePopup();changed();if(target)calc()};box.append(sel)}
  if(z.cam&&z.cat==MOMENT){const fr=z.since?z.since.split("-").reverse().join("/"):"";if(fr)h.textContent+=" (HS depuis le "+fr+")";
   if(owner){const lab=document.createElement("label"),d=document.createElement("input");lab.textContent="HS depuis le ";lab.style.display="block";d.type="date";d.value=z.since||"";d.onchange=()=>{z.since=d.value;changed()};lab.append(d);box.append(lab)}}
+ if(z.cam&&owner){const t=document.createElement("select");t.style.cssText="width:100%;min-height:36px";t.setAttribute("aria-label","Type de caméra");
+  [["70","Type : orientée"],["180","Type : 180°"],["360","Type : 360°"]].forEach(([v,n])=>t.add(new Option(n,v)));
+  t.value=z.c||z.angle>=360?"360":z.angle==180?"180":"70";
+  t.onchange=()=>{const angle=+t.value;map.closePopup();
+   if(z.at){z.angle=angle;sector(z)}else{const c=z.c||z.pos,r=z.r||15;z.angle=angle;orient(z,c,offset(c,0,r));delete z.pos}
+   if(/^Caméra (orientée|180°|360°)$/.test(z.name))z.name=angle==70?"Caméra orientée":"Caméra "+angle+"°";
+   changed();if(target)calc()};
+  box.append(t)}
  add("Renommer",()=>{z.name=prompt("Nom",z.name)||z.name});
  add("Supprimer",()=>{if(confirm("Supprimer « "+z.name+" » ?"))zones=zones.filter(x=>x!==z)});
  L.popup().setLatLng(at).setContent(box).openOn(map)}
