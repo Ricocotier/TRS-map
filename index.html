@@ -11,14 +11,15 @@ nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px;padding-bottom:calc(8px + en
 button{flex:1;min-height:44px;border:1px solid #14324a;border-radius:8px;background:#fff;color:#14324a;font:inherit}
 nav.drawing>:not(#bar){display:none!important}
 nav.adjusting>:not(#adj){display:none!important}
+#adj button{flex:1}
 #adj label{display:flex;gap:8px;width:100%}#adj input{flex:1}
 #adj,#bar,#tools{display:flex;flex-wrap:wrap;gap:6px;width:100%}[hidden]{display:none!important}
 .ico{background:none;border:0}
 button.on{background:#14324a;color:#fff}
 </style></head><body>
 <div id="info">Touchez « Démarrer » pour suivre votre position.</div><div id="map"></div>
-<nav><div id="adj" hidden><label>Direction<input id="dir" type="range" min="0" max="359"></label><label>Ouverture<input id="open_" type="range" min="10" max="360" step="5"></label><label>Portée<input id="range" type="range" min="3" max="100"></label>
-<button id="full">Effacer les retraits</button><button id="ok_" class="on">Valider</button></div><div id="bar" hidden><label style="width:100%"><input id="snap" type="checkbox" checked> Suivre les rues</label>
+<nav><div id="adj" hidden><button id="rub">Raboter (murs)</button><button id="full">Effacer les retraits</button><button id="ok_" class="on">Valider</button></div>
+<div id="bar" hidden><label style="width:100%"><input id="snap" type="checkbox" checked> Suivre les rues</label>
 <button id="undo">Annuler le point</button><button id="ok" class="on">Terminer</button><button id="quit">Quitter</button></div><div id="tools" hidden><button id="street">Rue rouge</button><button id="safe">Rue verte</button><button id="poly">Secteur</button><button id="circle">Point</button>
 <button id="ad">Publicité</button><button id="board">Affichage</button><button id="fix">Caméra orientée</button><button id="cam">Caméra 360°</button><button id="imp">Importer</button>
 <label style="width:100%">Catégorie des nouvelles caméras <select id="cat"></select></label>
@@ -35,7 +36,7 @@ let zones=load("zones",[]),key=load("key",""),profile="foot-walking";
 zones.forEach(z=>{if(z.name=="Publicité ou affichage"){z.info=true;z.kind??="pub"}if(z.info)z.kind??="pub";if(z.name=="Caméra")z.cam=true});
 let tool=null,draft=[],pos=null,target=null,route=null,steps=[],off=0,last=0,audio,msg="",level=0,trip=0;
 const map=L.map("map").setView([46.6,2.4],6);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:21,maxNativeZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
 const layer=L.layerGroup().addTo(map),draftLine=L.polyline([],{opacity:.9}).addTo(map);
 let me,line;
 
@@ -66,8 +67,9 @@ const points=z=>z.at?[z.at,z.aim]:z.c?[z.c]:z.line||z.ring;
 const offset=(o,x,y)=>[o[0]+y/110540,o[1]+x/(111320*Math.cos(o[0]*Math.PI/180))];
 function polar(z){const[x,y]=xy(z.aim,z.at);return{r:Math.max(3,Math.hypot(x,y)),b:Math.atan2(y,x),w:z.angle*Math.PI/180}}
 function spot(z,a,r){return offset(z.at,r*Math.cos(a),r*Math.sin(a))}
-function sector(z){const{r,b,w}=polar(z);z.k??=[1,1,1,1,1];const arc=[];
- z.k.forEach((k,i)=>{for(let j=0;j<=6;j++)arc.push(spot(z,b+w/2-w*(i+j/6)/5,r*k))});
+const N=30;
+function sector(z){const{r,b,w}=polar(z);if(z.k?.length!=N){const o=z.k||[1];z.k=Array.from({length:N},(_,i)=>o[Math.floor(i*o.length/N)])}
+ const arc=[];z.k.forEach((k,i)=>{for(let j=0;j<=2;j++)arc.push(spot(z,b+w/2-w*(i+j/2)/N,r*k))});
  z.ring=z.angle>=360&&z.k.every(k=>k==z.k[0])?arc:[z.at,...arc]}
 function reach(z,r){const[x,y]=xy(z.aim,z.at),b=Math.atan2(y,x);z.aim=offset(z.at,r*Math.cos(b),r*Math.sin(b));sector(z)}
 function orient(z,at,aim){delete z.c;delete z.r;Object.assign(z,{at,aim,angle:z.angle||70});sector(z)}
@@ -79,21 +81,42 @@ function draw(){layer.clearLayers();paint();zones.forEach(z=>{
  else if(!z.info)tap(z.c?L.circle(z.c,{...o,radius:z.r}):L.polygon(z.ring,o),z);
  const k=z.info?z.kind:z.cam?"cam":null;
  if(k&&edit!==z)tap(L.marker(z.c||z.at||z.pos,{icon:L.divIcon({html:z.color?icons[k].replace('fill="#222"','fill="'+z.color+'"'):icons[k],className:"ico",iconSize:[26,26]})}),z)})}
-function handle(pt,color,move){const h=L.marker(pt,{draggable:true,icon:L.divIcon({className:"ico",iconSize:[30,30],html:`<div style="width:22px;height:22px;margin:4px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 4px #000"></div>`})}).addTo(editor);
- h.on("dragend",()=>{const q=h.getLatLng();move([q.lat,q.lng]);sector(edit);changed();drawEdit()})}
-function adjust(){const z=edit,{r,b}=polar(z);$("adj").hidden=false;document.querySelector("nav").classList.add("adjusting");
- $("dir").value=Math.round((450-b*180/Math.PI)%360);$("open_").value=z.angle;$("range").value=Math.round(r);map.invalidateSize();map.setView(z.at,Math.max(map.getZoom(),19));changed();drawEdit()}
-function slide(){const z=edit;if(!z)return;z.angle=+$("open_").value;const a=(90-$("dir").value)*Math.PI/180;z.aim=spot(z,a,+$("range").value);sector(z);drawEdit()}
+const TAU=2*Math.PI,mod=a=>((a%TAU)+TAU)%TAU;
+let rub=false,rubbing=null;
+function dot(pt,color){return L.marker(pt,{draggable:true,icon:L.divIcon({className:"ico",iconSize:[44,44],html:`<div style="width:26px;height:26px;margin:6px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 4px #000"></div>`})}).addTo(editor)}
+function camEdit(){const z=edit,shape=L.polygon(z.ring,{color:"#1457d9",fillOpacity:.2,interactive:false}).addTo(editor);
+ if(rub)return;
+ const places=()=>{const{r,b,w}=polar(z);return[z.at,spot(z,b,r*1.2),spot(z,b+w/2,r*.7),spot(z,b-w/2,r*.7)]};
+ const hs=places().map((p,i)=>dot(p,["#222","#c6283d","#1457d9","#1457d9"][i]));
+ hs.forEach((h,i)=>{h.on("drag",()=>{const q=h.getLatLng(),v=[q.lat,q.lng];let{r,b,w}=polar(z);
+   if(i==0){z.aim=[z.aim[0]+v[0]-z.at[0],z.aim[1]+v[1]-z.at[1]];z.at=v}
+   else{const[x,y]=xy(v,z.at),a=Math.atan2(y,x);
+    if(i==1){b=a;r=Math.max(3,Math.min(150,Math.hypot(x,y)/1.2))}
+    else{const other=i==2?b-w/2:b+w/2;w=Math.max(Math.PI/18,mod(i==2?a-other:other-a));b=i==2?other+w/2:other-w/2;z.angle=Math.round(w*180/Math.PI)}
+    z.aim=spot(z,b,r)}
+   sector(z);shape.setLatLngs(z.ring);places().forEach((p,j)=>{if(j!=i)hs[j].setLatLng(p)})});
+  h.on("dragend",()=>{changed();drawEdit()})})}
+// rabotage : la profondeur du champ suit le doigt
+function scrape(e){const z=edit,q=map.mouseEventToLatLng(e),[x,y]=xy([q.lat,q.lng],z.at),{r,b,w}=polar(z);
+ const t=mod(b+w/2-Math.atan2(y,x));if(t>w)return rubbing=null;
+ const i=Math.min(N-1,Math.floor(t/w*N)),k=Math.max(.05,Math.min(1,Math.hypot(x,y)/r)),from=rubbing??[i,k];
+ for(let n=Math.min(i,from[0]);n<=Math.max(i,from[0]);n++)z.k[n]=i==from[0]?k:from[1]+(k-from[1])*(n-from[0])/(i-from[0]);
+ rubbing=[i,k];sector(z);editor.eachLayer(l=>l.setLatLngs?.(z.ring))}
+const box=map.getContainer();let down=false;
+box.addEventListener("pointerdown",e=>{if(rub&&edit&&e.isPrimary){down=true;rubbing=null;scrape(e)}});
+box.addEventListener("pointermove",e=>{if(down&&e.isPrimary)scrape(e)});
+["pointerup","pointercancel"].forEach(n=>window.addEventListener(n,()=>{if(down){down=false;changed()}}));
+function setRub(v){rub=v;down=false;$("rub").classList.toggle("on",v);box.style.touchAction=v?"none":"";v?map.dragging.disable():map.dragging.enable();if(edit?.at)drawEdit()}
+function adjust(){const z=edit;sector(z);$("adj").hidden=false;document.querySelector("nav").classList.add("adjusting");map.invalidateSize();
+ map.setView(z.at,Math.max(map.getZoom(),20),{animate:false});setRub(false);changed()}
 function drawEdit(){editor?.remove();editor=L.layerGroup().addTo(map);const pts=points(edit);
- if(edit.at){const z=edit,{r,b,w}=polar(z);L.polygon(z.ring,{color:"#1457d9",fill:false,interactive:false}).addTo(editor);
-  handle(z.at,"#222",v=>{z.aim=[z.aim[0]+v[0]-z.at[0],z.aim[1]+v[1]-z.at[1]];z.at=v});
-  z.k.forEach((k,i)=>handle(spot(z,b+w/2-w*(i+.5)/5,r*k),"#1457d9",v=>{z.k[i]=Math.max(.1,Math.min(1,Math.hypot(...xy(v,z.at))/r))}));return}
+ if(edit.at){camEdit();return}
  pts.forEach((pt,i)=>{const h=L.marker(pt,{draggable:true}).addTo(editor);
   h.on("dragend",()=>{const q=h.getLatLng(),v=[q.lat,q.lng];if(edit.at){i?edit.aim=v:(edit.aim=[edit.aim[0]+v[0]-edit.at[0],edit.aim[1]+v[1]-edit.at[1]],edit.at=v);sector(edit)}else if(edit.c)edit.c=v;else pts[i]=v;changed();drawEdit()});
   h.on("click",()=>{if(!edit.c&&!edit.at&&pts.length>(edit.line?2:3)&&confirm("Supprimer ce sommet ?")){pts.splice(i,1);changed();drawEdit()}})})}
-$("done").onclick=()=>{$("adj").hidden=true;document.querySelector("nav").classList.remove("adjusting");edit=null;editor?.remove();$("done").hidden=true;changed();if(target)calc()};
-["dir","open_","range"].forEach(i=>{$(i).oninput=slide;$(i).onchange=()=>{slide();changed()}});
-$("full").onclick=()=>{edit.k=[1,1,1,1,1];sector(edit);changed();drawEdit()};
+$("done").onclick=()=>{edit=null;setRub(false);$("adj").hidden=true;document.querySelector("nav").classList.remove("adjusting");edit=null;editor?.remove();$("done").hidden=true;changed();if(target)calc()};
+$("rub").onclick=()=>setRub(!rub);
+$("full").onclick=()=>{edit.k=Array(N).fill(1);sector(edit);changed();drawEdit()};
 $("ok_").onclick=()=>$("done").onclick();
 function menu(z,at){const box=document.createElement("div"),h=document.createElement("b");h.textContent=z.name;box.append(h);
  const add=(t,f)=>{if(!owner&&!/Autoriser|Interdire/.test(t))return;const b=document.createElement("button");b.textContent=t;b.style.display="block";b.style.width="100%";b.onclick=()=>{f();map.closePopup();changed();if(target&&!edit)calc()};box.append(b)};
