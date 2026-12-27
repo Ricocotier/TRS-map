@@ -18,9 +18,9 @@ nav.adjusting>:not(#adj){display:none!important}
 button.on{background:#14324a;color:#fff}
 </style></head><body>
 <div id="info">Touchez « Démarrer » pour suivre votre position.</div><div id="map"></div>
-<nav><div id="adj" hidden><button id="rub">Raboter (murs)</button><button id="full">Effacer les retraits</button><button id="ok_" class="on">Valider</button></div>
+<nav><div id="adj" hidden><button id="ok_" class="on">Valider</button></div>
 <div id="bar" hidden><label style="width:100%"><input id="snap" type="checkbox" checked> Suivre les rues</label>
-<button id="undo">Annuler le point</button><button id="ok" class="on">Terminer</button><button id="quit">Quitter</button></div><div id="tools" hidden><button id="street">Rue rouge</button><button id="safe">Rue verte</button><button id="poly">Secteur</button><button id="circle">Point</button>
+<button id="undo">Annuler le point</button><button id="ok" class="on">Terminer</button><button id="quit">Quitter</button></div><div id="tools" hidden><button id="street">Rue rouge</button><button id="safe">Rue verte</button><button id="wall">Mur</button><button id="poly">Secteur</button><button id="circle">Point</button>
 <button id="ad">Publicité</button><button id="board">Affichage</button><button id="fix">Caméra orientée</button><button id="cam">Caméra 360°</button><button id="imp">Importer</button>
 <label style="width:100%">Catégorie des nouvelles caméras <select id="cat"></select></label>
 <input id="cn" placeholder="Nouvelle catégorie" style="flex:2;min-width:0;font:inherit"><input id="cc" type="color" value="#e8710a" aria-label="Couleur"><button id="cadd">Créer</button></div>
@@ -45,7 +45,7 @@ const xy=(p,o)=>[(p[1]-o[1])*111320*Math.cos(o[0]*Math.PI/180),(p[0]-o[0])*11054
 function segDist(p,a,b){const A=xy(a,p),B=xy(b,p),dx=B[0]-A[0],dy=B[1]-A[1];
  const t=Math.max(0,Math.min(1,-(A[0]*dx+A[1]*dy)/(dx*dx+dy*dy||1)));return Math.hypot(A[0]+t*dx,A[1]+t*dy)}
 function dist(p,z){
- if(z.line)return Math.max(0,Math.min(...z.line.slice(1).map((b,i)=>segDist(p,z.line[i],b)))-8);
+ if(z.line)return Math.max(0,Math.min(...z.line.slice(1).map((b,i)=>segDist(p,z.line[i],b)))-(z.wall?0:8));
  if(z.c)return Math.max(0,Math.hypot(...xy(p,z.c))-z.r);
  let inside=false,d=Infinity;
  z.ring.forEach((a,i)=>{const b=z.ring[(i+1)%z.ring.length];d=Math.min(d,segDist(p,a,b));
@@ -67,25 +67,31 @@ const points=z=>z.at?[z.at,z.aim]:z.c?[z.c]:z.line||z.ring;
 const offset=(o,x,y)=>[o[0]+y/110540,o[1]+x/(111320*Math.cos(o[0]*Math.PI/180))];
 function polar(z){const[x,y]=xy(z.aim,z.at);return{r:Math.max(3,Math.hypot(x,y)),b:Math.atan2(y,x),w:z.angle*Math.PI/180}}
 function spot(z,a,r){return offset(z.at,r*Math.cos(a),r*Math.sin(a))}
-const N=30;
-function sector(z){const{r,b,w}=polar(z);if(z.k?.length!=N){const o=z.k||[1];z.k=Array.from({length:N},(_,i)=>o[Math.floor(i*o.length/N)])}
- const arc=[];z.k.forEach((k,i)=>{for(let j=0;j<=2;j++)arc.push(spot(z,b+w/2-w*(i+j/2)/N,r*k))});
- z.ring=z.angle>=360&&z.k.every(k=>k==z.k[0])?arc:[z.at,...arc]}
+// distance vue depuis la caméra dans la direction a, avant le premier mur
+function seen(walls,a,r){const ux=Math.cos(a),uy=Math.sin(a);let d=r;
+ for(const[[px,py],[qx,qy]]of walls){const ex=qx-px,ey=qy-py,den=ux*ey-uy*ex;if(!den)continue;
+  const t=(px*ey-py*ex)/den,u=(px*uy-py*ux)/den;if(t>.5&&t<d&&u>=0&&u<=1)d=t}return d}
+function sector(z){const{r,b,w}=polar(z),walls=[],angles=[];
+ zones.filter(x=>x.wall).forEach(x=>x.line.slice(1).forEach((q,i)=>walls.push([xy(x.line[i],z.at),xy(q,z.at)])));
+ for(let i=0;i<=120;i++)angles.push(i/120*w);
+ walls.flat().forEach(([x,y])=>{const t=(((b+w/2-Math.atan2(y,x))%(2*Math.PI))+2*Math.PI)%(2*Math.PI);[t-.002,t+.002].forEach(v=>{if(v>0&&v<w&&Math.hypot(x,y)<r)angles.push(v)})});
+ const arc=angles.sort((m,n)=>m-n).map(t=>spot(z,b+w/2-t,seen(walls,b+w/2-t,r)));
+ z.ring=z.angle>=360?arc:[z.at,...arc]}
+function rebuild(){const walls=zones.filter(x=>x.wall);zones.forEach(z=>{if(!z.cam)return;
+ if(z.c&&walls.some(x=>dist(z.c,x)<z.r)){z.angle=360;orient(z,z.c,offset(z.c,0,z.r))}else if(z.at)sector(z)})}
 function reach(z,r){const[x,y]=xy(z.aim,z.at),b=Math.atan2(y,x);z.aim=offset(z.at,r*Math.cos(b),r*Math.sin(b));sector(z)}
 function orient(z,at,aim){delete z.c;delete z.r;Object.assign(z,{at,aim,angle:z.angle||70});sector(z)}
-function changed(){store("zones",zones);draw();if(route){msg=offText();show()}}
+function changed(){rebuild();store("zones",zones);draw();if(route){msg=offText();show()}}
 function tap(s,z){s.addTo(layer).on("click",e=>{if(tool){map.fire("click",e);return}L.DomEvent.stop(e);if(!edit)menu(z,e.latlng||s.getLatLng())})}
 function draw(){layer.clearLayers();paint();zones.forEach(z=>{
  const col=z.safe?"#1e8a44":z.ok?"#d98200":z.color||(z.cam?"#666666":"#c6283d"),o={color:col,fillOpacity:z.state==2?.55:.25};
- if(z.line)tap(L.polyline(z.line,{color:col,weight:10,opacity:z.state==2?1:.65}),z);
+ if(z.line)tap(L.polyline(z.line,{color:z.wall?"#333":col,weight:z.wall?4:10,opacity:z.state==2?1:.65}),z);
  else if(!z.info)tap(z.c?L.circle(z.c,{...o,radius:z.r}):L.polygon(z.ring,o),z);
  const k=z.info?z.kind:z.cam?"cam":null;
  if(k&&edit!==z)tap(L.marker(z.c||z.at||z.pos,{icon:L.divIcon({html:z.color?icons[k].replace('fill="#222"','fill="'+z.color+'"'):icons[k],className:"ico",iconSize:[26,26]})}),z)})}
 const TAU=2*Math.PI,mod=a=>((a%TAU)+TAU)%TAU;
-let rub=false,rubbing=null;
 function dot(pt,color){return L.marker(pt,{draggable:true,icon:L.divIcon({className:"ico",iconSize:[44,44],html:`<div style="width:26px;height:26px;margin:6px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 4px #000"></div>`})}).addTo(editor)}
 function camEdit(){const z=edit,shape=L.polygon(z.ring,{color:"#1457d9",fillOpacity:.2,interactive:false}).addTo(editor);
- if(rub)return;
  const places=()=>{const{r,b,w}=polar(z);return[z.at,spot(z,b,r*1.2),spot(z,b+w/2,r*.7),spot(z,b-w/2,r*.7)]};
  const hs=places().map((p,i)=>dot(p,["#222","#c6283d","#1457d9","#1457d9"][i]));
  hs.forEach((h,i)=>{h.on("drag",()=>{const q=h.getLatLng(),v=[q.lat,q.lng];let{r,b,w}=polar(z);
@@ -96,31 +102,18 @@ function camEdit(){const z=edit,shape=L.polygon(z.ring,{color:"#1457d9",fillOpac
     z.aim=spot(z,b,r)}
    sector(z);shape.setLatLngs(z.ring);places().forEach((p,j)=>{if(j!=i)hs[j].setLatLng(p)})});
   h.on("dragend",()=>{changed();drawEdit()})})}
-// rabotage : la profondeur du champ suit le doigt
-function scrape(e){const z=edit,q=map.mouseEventToLatLng(e),[x,y]=xy([q.lat,q.lng],z.at),{r,b,w}=polar(z);
- const t=mod(b+w/2-Math.atan2(y,x));if(t>w)return rubbing=null;
- const i=Math.min(N-1,Math.floor(t/w*N)),k=Math.max(.05,Math.min(1,Math.hypot(x,y)/r)),from=rubbing??[i,k];
- for(let n=Math.min(i,from[0]);n<=Math.max(i,from[0]);n++)z.k[n]=i==from[0]?k:from[1]+(k-from[1])*(n-from[0])/(i-from[0]);
- rubbing=[i,k];sector(z);editor.eachLayer(l=>l.setLatLngs?.(z.ring))}
-const box=map.getContainer();let down=false;
-box.addEventListener("pointerdown",e=>{if(rub&&edit&&e.isPrimary){down=true;rubbing=null;scrape(e)}});
-box.addEventListener("pointermove",e=>{if(down&&e.isPrimary)scrape(e)});
-["pointerup","pointercancel"].forEach(n=>window.addEventListener(n,()=>{if(down){down=false;changed()}}));
-function setRub(v){rub=v;down=false;$("rub").classList.toggle("on",v);box.style.touchAction=v?"none":"";v?map.dragging.disable():map.dragging.enable();if(edit?.at)drawEdit()}
 function adjust(){const z=edit;sector(z);$("adj").hidden=false;document.querySelector("nav").classList.add("adjusting");map.invalidateSize();
- map.setView(z.at,Math.max(map.getZoom(),20),{animate:false});setRub(false);changed()}
+ map.setView(z.at,Math.max(map.getZoom(),20),{animate:false});changed();drawEdit()}
 function drawEdit(){editor?.remove();editor=L.layerGroup().addTo(map);const pts=points(edit);
  if(edit.at){camEdit();return}
  pts.forEach((pt,i)=>{const h=L.marker(pt,{draggable:true}).addTo(editor);
   h.on("dragend",()=>{const q=h.getLatLng(),v=[q.lat,q.lng];if(edit.at){i?edit.aim=v:(edit.aim=[edit.aim[0]+v[0]-edit.at[0],edit.aim[1]+v[1]-edit.at[1]],edit.at=v);sector(edit)}else if(edit.c)edit.c=v;else pts[i]=v;changed();drawEdit()});
   h.on("click",()=>{if(!edit.c&&!edit.at&&pts.length>(edit.line?2:3)&&confirm("Supprimer ce sommet ?")){pts.splice(i,1);changed();drawEdit()}})})}
-$("done").onclick=()=>{edit=null;setRub(false);$("adj").hidden=true;document.querySelector("nav").classList.remove("adjusting");edit=null;editor?.remove();$("done").hidden=true;changed();if(target)calc()};
-$("rub").onclick=()=>setRub(!rub);
-$("full").onclick=()=>{edit.k=Array(N).fill(1);sector(edit);changed();drawEdit()};
+$("done").onclick=()=>{$("adj").hidden=true;document.querySelector("nav").classList.remove("adjusting");edit=null;editor?.remove();$("done").hidden=true;changed();if(target)calc()};
 $("ok_").onclick=()=>$("done").onclick();
 function menu(z,at){const box=document.createElement("div"),h=document.createElement("b");h.textContent=z.name;box.append(h);
  const add=(t,f)=>{if(!owner&&!/Autoriser|Interdire/.test(t))return;const b=document.createElement("button");b.textContent=t;b.style.display="block";b.style.width="100%";b.onclick=()=>{f();map.closePopup();changed();if(target&&!edit)calc()};box.append(b)};
- if(!z.info&&!z.safe){add(z.ok?"Interdire à nouveau":"Autoriser cette fois",()=>{z.ok=!z.ok;z.state=0});
+ if(!z.info&&!z.safe&&!z.wall){add(z.ok?"Interdire à nouveau":"Autoriser cette fois",()=>{z.ok=!z.ok;z.state=0});
   add("Changer la marge",()=>{const v=prompt("Marge d'alerte en mètres (vide = selon la vitesse)",z.m??"");if(v!==null)z.m=v.trim()===""?null:Math.max(0,+v||0)})}
  if(z.cam)add("Ajuster le champ",()=>{pick(null);
   if(!z.at){const c=z.c||z.pos,r=z.r||15,full=!!z.c;z.angle=full?360:70;orient(z,c,offset(c,0,r));delete z.pos}
@@ -133,20 +126,20 @@ function menu(z,at){const box=document.createElement("div"),h=document.createEle
  add("Supprimer",()=>{if(confirm("Supprimer « "+z.name+" » ?"))zones=zones.filter(x=>x!==z)});
  L.popup().setLatLng(at).setContent(box).openOn(map)}
 
-const labels={street:"Rue rouge",safe:"Rue verte",poly:"Secteur"};
+const labels={street:"Rue rouge",safe:"Rue verte",poly:"Secteur",wall:"Mur"};
 const dots=L.layerGroup().addTo(map);let marks=[],queue=Promise.resolve(),gen=0;
 let shape=null;
 function reset(){shape=null;gen++;draft=[];marks=[];draftLine.setLatLngs([]);dots.clearLayers();queue=Promise.resolve()}
 function preview(){draftLine.setLatLngs(draft);dots.clearLayers();marks.forEach((n,i)=>{const pt=draft[(marks[i+1]??draft.length)-1];if(pt)L.circleMarker(pt,{radius:6,color:draftLine.options.color,fillColor:"#fff",fillOpacity:1,interactive:false}).addTo(dots)})}
-function pick(t){tool=tool==t?null:t;reset();draftLine.setStyle({color:tool=="safe"?"#1e8a44":"#c6283d",weight:6});
- ["circle","poly","street","safe","ad","board","fix","cam","dest"].forEach(i=>$(i).classList.toggle("on",i==tool));
- const d=!!labels[tool];$("bar").hidden=!d;document.querySelector("nav").classList.toggle("drawing",d);$("snap").parentElement.hidden=tool=="poly";
+function pick(t){tool=tool==t?null:t;reset();draftLine.setStyle({color:tool=="safe"?"#1e8a44":tool=="wall"?"#333":"#c6283d",weight:6});
+ ["circle","poly","street","safe","wall","ad","board","fix","cam","dest"].forEach(i=>$(i).classList.toggle("on",i==tool));
+ const d=!!labels[tool];$("bar").hidden=!d;document.querySelector("nav").classList.toggle("drawing",d);$("snap").parentElement.hidden=tool=="poly"||tool=="wall";
  d?map.doubleClickZoom.disable():map.doubleClickZoom.enable();map.invalidateSize()}
 async function path(a,b){const r=await fetch("https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson",{method:"POST",headers:{Authorization:key,"Content-Type":"application/json"},body:JSON.stringify({coordinates:[[a[1],a[0]],[b[1],b[0]]],instructions:false})});
  if(!r.ok)throw Error("erreur "+r.status+(r.status==401||r.status==403?" : clé refusée ou quota atteint":""));const pts=(await r.json()).features[0].geometry.coordinates.map(c=>[c[1],c[0]]);
  return L.LineUtil.simplify(pts.map(c=>{const[x,y]=xy(c,a);return Object.assign(L.point(x,y),{c})}),2).map(q=>q.c)}
 function addPoint(p){const id=gen,t=tool;queue=queue.then(async()=>{if(id!=gen)return;let add=[p];
- if(t!="poly"&&$("snap").checked&&draft.length){if(!key)alert("Aucune clé enregistrée ici : le trait est droit. Touchez « Quitter », puis « Clé », et recommencez.");
+ if(t!="poly"&&t!="wall"&&$("snap").checked&&draft.length){if(!key)alert("Aucune clé enregistrée ici : le trait est droit. Touchez « Quitter », puis « Clé », et recommencez.");
   else try{add=await path(draft.at(-1),p)}catch(e){alert("Suivi des rues impossible ("+e.message+"). Segment tracé en ligne droite.")}}
  if(id!=gen)return;marks.push(draft.length);draft.push(...add);preview()})}
 $("undo").onclick=()=>queue=queue.then(()=>{if(marks.length){draft.length=marks.pop();preview()}});
@@ -154,7 +147,7 @@ $("quit").onclick=()=>pick(null);
 $("ok").onclick=()=>queue=queue.then(()=>{const t=tool;if(draft.length<(t=="poly"?3:2)){alert("Ajoutez encore un point.");return}
  const d=draft.slice(),n=zones.length+1;
  if(shape){shape.pos=shape.c||shape.at||shape.pos;shape.ring=d;delete shape.c;delete shape.r;delete shape.at;delete shape.aim;pick(null);changed();if(target)calc();return}
- zones.push(t=="poly"?{ring:d,name:"Secteur "+n}:t=="safe"?{line:d,safe:true,name:"Rue verte "+n}:{line:d,m:20,name:"Rue rouge "+n});
+ zones.push(t=="wall"?{line:d,wall:true,name:"Mur "+n}:t=="poly"?{ring:d,name:"Secteur "+n}:t=="safe"?{line:d,safe:true,name:"Rue verte "+n}:{line:d,m:20,name:"Rue rouge "+n});
  reset();changed();if(target)calc()});
 function addZone(z){z.name=prompt("Nom","Zone "+(zones.length+1));if(!z.name)return;zones.push(z);changed();if(target)calc()}
 ["circle","ad","board","fix","cam","dest"].forEach(i=>$(i).onclick=()=>pick(i));
@@ -175,7 +168,7 @@ function show(){const el=$("info");el.className=level==2?"in":level==1?"near":""
 function check(speed,acc){
  if(acc>80){msg="Signal GPS imprécis ("+Math.round(acc)+" m) : alertes en pause.";const el=$("info");el.className="near";el.textContent=msg;return}
  let worst=0,soft=false,text="",changed=false;
- zones.filter(z=>!z.info&&!z.safe&&!z.off).forEach(z=>{const d=dist(pos,z),m=z.ok?0:z.m??Math.max(30,speed*60),was=z.state||0;
+ zones.filter(z=>!z.info&&!z.safe&&!z.off&&!z.wall).forEach(z=>{const d=dist(pos,z),m=z.ok?0:z.m??Math.max(30,speed*60),was=z.state||0;
   let s=d==0?2:d<=m?1:0;
   if(was==2&&s<2&&d<20)s=2; else if(was>=1&&s==0&&d<m+40)s=1; // évite les répétitions
   if(s!=was)changed=true; z.state=s;
@@ -196,7 +189,7 @@ async function calc(){
  if(!pos){alert("Démarrez d'abord le suivi.");target=null;return}
  if(!key){alert("Ajoutez votre clé OpenRouteService avec le bouton « Clé ».");return}
  const near=z=>(z.c?[z.c]:z.ring||z.line).some(p=>[0,1].every(i=>p[i]>Math.min(pos[i],target[i])-.008&&p[i]<Math.max(pos[i],target[i])+.008));
- const no=zones.filter(z=>!z.info&&!z.safe&&!z.off&&!z.ok&&near(z));
+ const no=zones.filter(z=>!z.info&&!z.safe&&!z.off&&!z.wall&&!z.ok&&near(z));
  if(no.some(z=>dist(target,z)==0)){alert("La destination est dans une zone interdite. Autorisez la zone ou choisissez un autre point.");return stop()}
  const shapes=z=>{
   if(z.line)return z.line.slice(1).map((b,i)=>{const a=z.line[i],[dx,dy]=xy(b,a),l=Math.hypot(dx,dy)||1,u=dx/l*8,v=dy/l*8,k=111320*Math.cos(a[0]*Math.PI/180);
@@ -250,7 +243,7 @@ const canvas=L.canvas({pane:"roads"}),roads=L.layerGroup().addTo(map),ways=new M
 let done=[],sig="",busy=false;
 function paint(){if(map.getZoom()<15){roads.clearLayers();sig="";return}
  const cams=zones.filter(z=>z.cam&&!z.off),view=map.getBounds().pad(.1);
- const fixes=zones.filter(z=>z.line),on=(p,safe)=>fixes.some(z=>!!z.safe==safe&&z.line.slice(1).some((b,i)=>segDist(p,z.line[i],b)<5));
+ const fixes=zones.filter(z=>z.line&&!z.wall),on=(p,safe)=>fixes.some(z=>!!z.safe==safe&&z.line.slice(1).some((b,i)=>segDist(p,z.line[i],b)<5));
  const next=JSON.stringify([fixes.map(z=>[z.safe,z.line]),cams.map(z=>z.ring||[z.c,z.r]),ways.size,view]);if(next==sig)return;sig=next;roads.clearLayers();
  const boxes=cams.map(z=>({z,b:z.c?L.latLng(z.c).toBounds(2*z.r+2):L.latLngBounds(z.ring)}));
  ways.forEach(w=>{if(!view.intersects(w.b))return;
