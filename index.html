@@ -290,11 +290,11 @@ const gh=(o={})=>fetch("https://api.github.com/repos/Aymericode/TRS-map/contents
 $("pub").onclick=async()=>{if(!token){token=(prompt("Collez votre jeton GitHub (une seule fois sur cet appareil)")||"").trim();if(!token)return}
  if(!confirm("Publier "+zones.length+" éléments ? La carte en ligne sera remplacée."))return;
  $("pub").disabled=true;
- try{const g=await gh();if(!g.ok&&g.status!=404)throw Error("erreur "+g.status);
+ try{const g=await gh();if(!g.ok&&g.status!=404)throw Error("lecture, erreur "+g.status+" : "+(await g.json().catch(()=>({}))).message);
   const sha=g.ok?(await g.json()).sha:undefined,v=bare(zones);
   let bin="";new TextEncoder().encode(v).forEach(b=>bin+=String.fromCharCode(b));
   const r=await gh({method:"PUT",body:JSON.stringify({message:"Mise à jour de la carte",content:btoa(bin),sha})});
-  if(!r.ok)throw Error("erreur "+r.status);
+  if(!r.ok)throw Error("écriture, erreur "+r.status+" : "+(await r.json().catch(()=>({}))).message);
   store("token",token);store("shared",v);alert("Carte publiée. Visible par les autres d'ici quelques minutes.")}
  catch(e){token=load("token","");if(/40[13]/.test(e.message)&&confirm("Jeton refusé ("+e.message+"). L'effacer pour en saisir un nouveau ?")){token="";store("token","")}else alert("Publication impossible : "+e.message)}
  $("pub").disabled=false};
