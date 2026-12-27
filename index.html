@@ -10,12 +10,15 @@ body{display:flex;flex-direction:column}#map{flex:1}
 nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 button{flex:1;min-height:44px;border:1px solid #14324a;border-radius:8px;background:#fff;color:#14324a;font:inherit}
 nav.drawing>:not(#bar){display:none!important}
-#bar,#tools{display:flex;flex-wrap:wrap;gap:6px;width:100%}[hidden]{display:none!important}
+nav.adjusting>:not(#adj){display:none!important}
+#adj label{display:flex;gap:8px;width:100%}#adj input{flex:1}
+#adj,#bar,#tools{display:flex;flex-wrap:wrap;gap:6px;width:100%}[hidden]{display:none!important}
 .ico{background:none;border:0}
 button.on{background:#14324a;color:#fff}
 </style></head><body>
 <div id="info">Touchez « Démarrer » pour suivre votre position.</div><div id="map"></div>
-<nav><div id="bar" hidden><label style="width:100%"><input id="snap" type="checkbox" checked> Suivre les rues</label>
+<nav><div id="adj" hidden><label>Direction<input id="dir" type="range" min="0" max="359"></label><label>Ouverture<input id="open_" type="range" min="10" max="360" step="5"></label><label>Portée<input id="range" type="range" min="3" max="100"></label>
+<button id="full">Effacer les retraits</button><button id="ok_" class="on">Valider</button></div><div id="bar" hidden><label style="width:100%"><input id="snap" type="checkbox" checked> Suivre les rues</label>
 <button id="undo">Annuler le point</button><button id="ok" class="on">Terminer</button><button id="quit">Quitter</button></div><div id="tools" hidden><button id="street">Rue rouge</button><button id="safe">Rue verte</button><button id="poly">Secteur</button><button id="circle">Point</button>
 <button id="ad">Publicité</button><button id="board">Affichage</button><button id="fix">Caméra orientée</button><button id="cam">Caméra 360°</button><button id="imp">Importer</button>
 <label style="width:100%">Catégorie des nouvelles caméras <select id="cat"></select></label>
@@ -61,8 +64,11 @@ $("cadd").onclick=()=>{const n=$("cn").value.trim();if(!n||cats.some(k=>k.n==n))
  cats.push({n,c:$("cc").value});syncCats();$("cat").value=n;$("cn").value=""};
 const points=z=>z.at?[z.at,z.aim]:z.c?[z.c]:z.line||z.ring;
 const offset=(o,x,y)=>[o[0]+y/110540,o[1]+x/(111320*Math.cos(o[0]*Math.PI/180))];
-function sector(z){const[x,y]=xy(z.aim,z.at),r=Math.max(5,Math.hypot(x,y)),b=Math.atan2(y,x),w=z.angle*Math.PI/180;
- z.ring=[z.at,...Array.from({length:9},(_,i)=>{const a=b-w/2+w*i/8;return offset(z.at,r*Math.cos(a),r*Math.sin(a))})]}
+function polar(z){const[x,y]=xy(z.aim,z.at);return{r:Math.max(3,Math.hypot(x,y)),b:Math.atan2(y,x),w:z.angle*Math.PI/180}}
+function spot(z,a,r){return offset(z.at,r*Math.cos(a),r*Math.sin(a))}
+function sector(z){const{r,b,w}=polar(z);z.k??=[1,1,1,1,1];const arc=[];
+ z.k.forEach((k,i)=>{for(let j=0;j<=6;j++)arc.push(spot(z,b+w/2-w*(i+j/6)/5,r*k))});
+ z.ring=z.angle>=360&&z.k.every(k=>k==z.k[0])?arc:[z.at,...arc]}
 function reach(z,r){const[x,y]=xy(z.aim,z.at),b=Math.atan2(y,x);z.aim=offset(z.at,r*Math.cos(b),r*Math.sin(b));sector(z)}
 function orient(z,at,aim){delete z.c;delete z.r;Object.assign(z,{at,aim,angle:z.angle||70});sector(z)}
 function changed(){store("zones",zones);draw();if(route){msg=offText();show()}}
@@ -73,24 +79,33 @@ function draw(){layer.clearLayers();paint();zones.forEach(z=>{
  else if(!z.info)tap(z.c?L.circle(z.c,{...o,radius:z.r}):L.polygon(z.ring,o),z);
  const k=z.info?z.kind:z.cam?"cam":null;
  if(k&&edit!==z)tap(L.marker(z.c||z.at||z.pos,{icon:L.divIcon({html:z.color?icons[k].replace('fill="#222"','fill="'+z.color+'"'):icons[k],className:"ico",iconSize:[26,26]})}),z)})}
+function handle(pt,color,move){const h=L.marker(pt,{draggable:true,icon:L.divIcon({className:"ico",iconSize:[30,30],html:`<div style="width:22px;height:22px;margin:4px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 4px #000"></div>`})}).addTo(editor);
+ h.on("dragend",()=>{const q=h.getLatLng();move([q.lat,q.lng]);sector(edit);changed();drawEdit()})}
+function adjust(){const z=edit,{r,b}=polar(z);$("adj").hidden=false;document.querySelector("nav").classList.add("adjusting");
+ $("dir").value=Math.round((450-b*180/Math.PI)%360);$("open_").value=z.angle;$("range").value=Math.round(r);map.invalidateSize();map.setView(z.at,Math.max(map.getZoom(),19));changed();drawEdit()}
+function slide(){const z=edit;if(!z)return;z.angle=+$("open_").value;const a=(90-$("dir").value)*Math.PI/180;z.aim=spot(z,a,+$("range").value);sector(z);drawEdit()}
 function drawEdit(){editor?.remove();editor=L.layerGroup().addTo(map);const pts=points(edit);
+ if(edit.at){const z=edit,{r,b,w}=polar(z);L.polygon(z.ring,{color:"#1457d9",fill:false,interactive:false}).addTo(editor);
+  handle(z.at,"#222",v=>{z.aim=[z.aim[0]+v[0]-z.at[0],z.aim[1]+v[1]-z.at[1]];z.at=v});
+  z.k.forEach((k,i)=>handle(spot(z,b+w/2-w*(i+.5)/5,r*k),"#1457d9",v=>{z.k[i]=Math.max(.1,Math.min(1,Math.hypot(...xy(v,z.at))/r))}));return}
  pts.forEach((pt,i)=>{const h=L.marker(pt,{draggable:true}).addTo(editor);
   h.on("dragend",()=>{const q=h.getLatLng(),v=[q.lat,q.lng];if(edit.at){i?edit.aim=v:(edit.aim=[edit.aim[0]+v[0]-edit.at[0],edit.aim[1]+v[1]-edit.at[1]],edit.at=v);sector(edit)}else if(edit.c)edit.c=v;else pts[i]=v;changed();drawEdit()});
   h.on("click",()=>{if(!edit.c&&!edit.at&&pts.length>(edit.line?2:3)&&confirm("Supprimer ce sommet ?")){pts.splice(i,1);changed();drawEdit()}})})}
-$("done").onclick=()=>{edit=null;editor?.remove();$("done").hidden=true;changed();if(target)calc()};
+$("done").onclick=()=>{$("adj").hidden=true;document.querySelector("nav").classList.remove("adjusting");edit=null;editor?.remove();$("done").hidden=true;changed();if(target)calc()};
+["dir","open_","range"].forEach(i=>{$(i).oninput=slide;$(i).onchange=()=>{slide();changed()}});
+$("full").onclick=()=>{edit.k=[1,1,1,1,1];sector(edit);changed();drawEdit()};
+$("ok_").onclick=()=>$("done").onclick();
 function menu(z,at){const box=document.createElement("div"),h=document.createElement("b");h.textContent=z.name;box.append(h);
  const add=(t,f)=>{if(!owner&&!/Autoriser|Interdire/.test(t))return;const b=document.createElement("button");b.textContent=t;b.style.display="block";b.style.width="100%";b.onclick=()=>{f();map.closePopup();changed();if(target&&!edit)calc()};box.append(b)};
  if(!z.info&&!z.safe){add(z.ok?"Interdire à nouveau":"Autoriser cette fois",()=>{z.ok=!z.ok;z.state=0});
   add("Changer la marge",()=>{const v=prompt("Marge d'alerte en mètres (vide = selon la vitesse)",z.m??"");if(v!==null)z.m=v.trim()===""?null:Math.max(0,+v||0)})}
- if(z.cam&&z.at){add("Changer l'angle de vue",()=>{const a=+prompt("Angle de vue en degrés (10 à 180)",z.angle);if(a>=10&&a<=180){z.angle=a;sector(z)}});
-  add("Passer en 360°",()=>{z.c=z.at;z.r=Math.round(Math.hypot(...xy(z.aim,z.at)));delete z.at;delete z.aim;delete z.ring})}
- if(z.cam&&z.c)add("Rendre orientée",()=>{orient(z,z.c,offset(z.c,0,15));alert("Touchez à nouveau la caméra, puis « Déplacer ou orienter ».")});
- if(z.cam&&(z.c||z.at)){add("Changer la portée",()=>{const now=Math.round(z.at?Math.hypot(...xy(z.aim,z.at)):z.r),r=+prompt("Portée en mètres (3 à 200)",now);if(r>=3&&r<=200)z.at?reach(z,r):z.r=r});
-  const sel=document.createElement("select");sel.style.cssText="width:100%;min-height:36px";options(sel,z.cat);
-  sel.onchange=()=>{setCat(z,sel.value);map.closePopup();changed();if(target)calc()};if(owner)box.append(sel)}
- if(z.cam)add("Dessiner le champ visible",()=>{if(tool!="poly")pick("poly");shape=z;$("info").textContent="Touchez les coins de la zone réellement vue, caméra comprise, puis « Terminer »."});
- add(z.at?"Déplacer ou orienter":z.c?"Déplacer":"Modifier le tracé",()=>{pick(null);edit=z;$("done").hidden=false;drawEdit()});
+ if(z.cam)add("Ajuster le champ",()=>{pick(null);
+  if(!z.at){const c=z.c||z.pos,r=z.r||15,full=!!z.c;z.angle=full?360:70;orient(z,c,offset(c,0,r));delete z.pos}
+  edit=z;adjust()});
+ if(!z.cam)add(z.c?"Déplacer":"Modifier le tracé",()=>{pick(null);edit=z;$("done").hidden=false;drawEdit()});
  if(z.info)add(z.kind=="pub"?"Changer en affichage public":"Changer en publicité",()=>{z.kind=z.kind=="pub"?"aff":"pub";z.name=z.kind=="pub"?"Publicité":"Affichage public"});
+ if(z.cam&&owner){const sel=document.createElement("select");sel.style.cssText="width:100%;min-height:36px";options(sel,z.cat);
+  sel.onchange=()=>{setCat(z,sel.value);map.closePopup();changed();if(target)calc()};box.append(sel)}
  add("Renommer",()=>{z.name=prompt("Nom",z.name)||z.name});
  add("Supprimer",()=>{if(confirm("Supprimer « "+z.name+" » ?"))zones=zones.filter(x=>x!==z)});
  L.popup().setLatLng(at).setContent(box).openOn(map)}
