@@ -21,7 +21,7 @@ button.on{background:#14324a;color:#fff}
 <nav><div id="adj" hidden><button id="ok_" class="on">Valider</button></div>
 <div id="bar" hidden><label style="width:100%"><input id="snap" type="checkbox" checked> Suivre les rues</label>
 <button id="undo">Annuler le point</button><button id="ok" class="on">Terminer</button><button id="quit">Quitter</button></div><div id="tools" hidden><button id="street">Rue rouge</button><button id="safe">Rue verte</button><button id="wall">Mur</button><button id="poly">Secteur</button><button id="circle">Point</button>
-<button id="ad">Publicité</button><button id="board">Affichage</button><button id="fix">Caméra orientée</button><button id="cam">Caméra 360°</button><button id="imp">Importer</button>
+<button id="ad">Publicité</button><button id="board">Affichage</button><button id="fix">Caméra orientée</button><button id="half">Caméra 180°</button><button id="cam">Caméra 360°</button><button id="imp">Importer</button>
 <label style="width:100%">Catégorie des nouvelles caméras <select id="cat"></select></label>
 <input id="cn" placeholder="Nouvelle catégorie" style="flex:2;min-width:0;font:inherit"><input id="cc" type="color" value="#e8710a" aria-label="Couleur"><button id="cadd">Créer</button></div>
 <button id="done" class="on" hidden>Valider les modifications</button>
@@ -56,11 +56,16 @@ const svg=b=>`<svg width="26" height="26" viewBox="0 0 26 26" stroke="#fff" stro
 const icons={pub:svg('<path d="M2 4h22v13H2z" fill="#7b2d8e"/><path d="M7 17v7M19 17v7" stroke="#7b2d8e" stroke-width="3"/>'),
  aff:svg('<path d="M6 2h14v18H6z" fill="#14628c"/><path d="M9 7h8M9 11h8M9 15h5"/><path d="M13 20v5" stroke="#14628c" stroke-width="3"/>'),
  cam:svg('<path d="M3 7h14v9H3zM17 10l7-4v11l-7-4z" fill="#222"/>')};
+const clock=`<svg width="24" height="24" viewBox="0 0 24 24" style="position:absolute;left:28px;top:1px"><circle cx="12" cy="12" r="10" fill="#fff" stroke="#000" stroke-width="2.5"/><path d="M12 6v6l4 3" fill="none" stroke="#000" stroke-width="2.5"/></svg>`;
 let edit=null,editor=null;
 let cats=load("cats",[{n:"Caméra ville",c:"#c6283d"},{n:"Caméra privée",c:"#1457d9"},{n:"Hors-service",c:"#000000",off:true}]);
+const MOMENT="Caméra momentanément HS";
+const BASE=[{n:"Caméra ville",c:"#1457d9"},{n:"Caméra privée extérieure",c:"#c6283d"},{n:"Caméra privée intérieure",c:"#7b2d8e"},{n:"Caméra DAB",c:"#f2c200"},{n:MOMENT,c:"#000000",off:true},{n:"Hors-service",c:"#000000",off:true}];
 function setCat(z,n){const k=cats.find(k=>k.n==n);if(k)Object.assign(z,{cat:k.n,color:k.c,off:!!k.off,state:0});else{delete z.cat;delete z.color;z.off=false}}
 function options(sel,value){sel.textContent="";["Non classée",...cats.map(k=>k.n)].forEach(n=>sel.add(new Option(n,n)));sel.value=value||"Non classée"}
-function syncCats(){zones.forEach(z=>{if(z.cat&&!cats.some(k=>k.n==z.cat))cats.push({n:z.cat,c:z.color,off:z.off})});store("cats",cats);options($("cat"),$("cat").value)}
+function syncCats(){zones.forEach(z=>{if(z.cat=="Caméra privée")z.cat="Caméra privée extérieure";const b=BASE.find(b=>b.n==z.cat);if(b){z.color=b.c;z.off=!!b.off}});
+ cats=[...BASE,...cats.filter(k=>k.n!="Caméra privée"&&!BASE.some(b=>b.n==k.n))];
+ zones.forEach(z=>{if(z.cat&&!cats.some(k=>k.n==z.cat))cats.push({n:z.cat,c:z.color,off:z.off})});store("cats",cats);options($("cat"),$("cat").value)}
 $("cadd").onclick=()=>{const n=$("cn").value.trim();if(!n||cats.some(k=>k.n==n)){alert("Saisissez un nouveau nom de catégorie.");return}
  cats.push({n,c:$("cc").value});syncCats();$("cat").value=n;$("cn").value=""};
 const points=z=>z.at?[z.at,z.aim]:z.c?[z.c]:z.line||z.ring;
@@ -88,7 +93,7 @@ function draw(){layer.clearLayers();paint();zones.forEach(z=>{
  if(z.line)tap(L.polyline(z.line,{color:z.wall?"#333":col,weight:z.wall?4:10,opacity:z.state==2?1:.65}),z);
  else if(!z.info)tap(z.c?L.circle(z.c,{...o,radius:z.r}):L.polygon(z.ring,o),z);
  const k=z.info?z.kind:z.cam?"cam":null;
- if(k&&edit!==z)tap(L.marker(z.c||z.at||z.pos,{icon:L.divIcon({html:z.color?icons[k].replace('fill="#222"','fill="'+z.color+'"'):icons[k],className:"ico",iconSize:[26,26]})}),z)})}
+ if(k&&edit!==z)tap(L.marker(z.c||z.at||z.pos,{icon:L.divIcon({iconSize:[z.cat==MOMENT?52:26,26],html:(z.cat==MOMENT?clock:"")+z.color?icons[k].replace('fill="#222"','fill="'+z.color+'"'):icons[k],className:"ico"})}),z)})}
 const TAU=2*Math.PI,mod=a=>((a%TAU)+TAU)%TAU;
 function dot(pt,color){return L.marker(pt,{draggable:true,icon:L.divIcon({className:"ico",iconSize:[44,44],html:`<div style="width:26px;height:26px;margin:6px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 4px #000"></div>`})}).addTo(editor)}
 function camEdit(){const z=edit,shape=L.polygon(z.ring,{color:"#1457d9",fillOpacity:.2,interactive:false}).addTo(editor);
@@ -122,6 +127,8 @@ function menu(z,at){const box=document.createElement("div"),h=document.createEle
  if(z.info)add(z.kind=="pub"?"Changer en affichage public":"Changer en publicité",()=>{z.kind=z.kind=="pub"?"aff":"pub";z.name=z.kind=="pub"?"Publicité":"Affichage public"});
  if(z.cam&&owner){const sel=document.createElement("select");sel.style.cssText="width:100%;min-height:36px";options(sel,z.cat);
   sel.onchange=()=>{setCat(z,sel.value);map.closePopup();changed();if(target)calc()};box.append(sel)}
+ if(z.cam&&z.cat==MOMENT){const fr=z.since?z.since.split("-").reverse().join("/"):"";if(fr)h.textContent+=" (HS depuis le "+fr+")";
+  if(owner){const lab=document.createElement("label"),d=document.createElement("input");lab.textContent="HS depuis le ";lab.style.display="block";d.type="date";d.value=z.since||"";d.onchange=()=>{z.since=d.value;changed()};lab.append(d);box.append(lab)}}
  add("Renommer",()=>{z.name=prompt("Nom",z.name)||z.name});
  add("Supprimer",()=>{if(confirm("Supprimer « "+z.name+" » ?"))zones=zones.filter(x=>x!==z)});
  L.popup().setLatLng(at).setContent(box).openOn(map)}
@@ -132,7 +139,7 @@ let shape=null;
 function reset(){shape=null;gen++;draft=[];marks=[];draftLine.setLatLngs([]);dots.clearLayers();queue=Promise.resolve()}
 function preview(){draftLine.setLatLngs(draft);dots.clearLayers();marks.forEach((n,i)=>{const pt=draft[(marks[i+1]??draft.length)-1];if(pt)L.circleMarker(pt,{radius:6,color:draftLine.options.color,fillColor:"#fff",fillOpacity:1,interactive:false}).addTo(dots)})}
 function pick(t){tool=tool==t?null:t;reset();draftLine.setStyle({color:tool=="safe"?"#1e8a44":tool=="wall"?"#333":"#c6283d",weight:6});
- ["circle","poly","street","safe","wall","ad","board","fix","cam","dest"].forEach(i=>$(i).classList.toggle("on",i==tool));
+ ["circle","poly","street","safe","wall","ad","board","fix","half","cam","dest"].forEach(i=>$(i).classList.toggle("on",i==tool));
  const d=!!labels[tool];$("bar").hidden=!d;document.querySelector("nav").classList.toggle("drawing",d);$("snap").parentElement.hidden=tool=="poly"||tool=="wall";
  d?map.doubleClickZoom.disable():map.doubleClickZoom.enable();map.invalidateSize()}
 async function path(a,b){const r=await fetch("https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson",{method:"POST",headers:{Authorization:key,"Content-Type":"application/json"},body:JSON.stringify({coordinates:[[a[1],a[0]],[b[1],b[0]]],instructions:false})});
@@ -150,15 +157,15 @@ $("ok").onclick=()=>queue=queue.then(()=>{const t=tool;if(draft.length<(t=="poly
  zones.push(t=="wall"?{line:d,wall:true,name:"Mur "+n}:t=="poly"?{ring:d,name:"Secteur "+n}:t=="safe"?{line:d,safe:true,name:"Rue verte "+n}:{line:d,m:20,name:"Rue rouge "+n});
  reset();changed();if(target)calc()});
 function addZone(z){z.name=prompt("Nom","Zone "+(zones.length+1));if(!z.name)return;zones.push(z);changed();if(target)calc()}
-["circle","ad","board","fix","cam","dest"].forEach(i=>$(i).onclick=()=>pick(i));
+["circle","ad","board","fix","half","cam","dest"].forEach(i=>$(i).onclick=()=>pick(i));
 for(const i in labels)$(i).onclick=()=>pick(i);
 $("add").onclick=()=>{$("tools").hidden=!$("tools").hidden;$("add").classList.toggle("on");if($("tools").hidden)pick(null);map.invalidateSize()};
 map.on("click",e=>{const p=[e.latlng.lat,e.latlng.lng];
  if(tool=="circle"){const r=+prompt("Rayon de la zone interdite (mètres)","40");pick(null);if(r>0)addZone({c:p,r})}
  else if(labels[tool])addPoint(p);
  else if(tool=="ad"||tool=="board"){const pub=tool=="ad";zones.push({c:p,info:true,kind:pub?"pub":"aff",name:pub?"Publicité":"Affichage public"});changed()}
- else if(tool=="fix"){if(!draft.length){draft=[p];$("info").textContent="Touchez maintenant l'endroit visé par la caméra."}
-  else{const z={cam:true,m:20,name:"Caméra orientée"};orient(z,draft[0],p);reach(z,15);setCat(z,$("cat").value);draft=[];zones.push(z);changed();show();if(target)calc()}}
+ else if(tool=="fix"||tool=="half"){if(!draft.length){draft=[p];$("info").textContent="Touchez maintenant l'endroit visé par la caméra."}
+  else{const z={cam:true,m:20,name:tool=="half"?"Caméra 180°":"Caméra orientée",angle:tool=="half"?180:70};orient(z,draft[0],p);reach(z,15);setCat(z,$("cat").value);draft=[];zones.push(z);changed();show();if(target)calc()}}
  else if(tool=="cam"){zones.push({c:p,r:15,m:20,cam:true,name:"Caméra"});setCat(zones.at(-1),$("cat").value);changed();if(target)calc()}
  else if(tool=="dest"){target=p;pick(null);calc()}});
 
