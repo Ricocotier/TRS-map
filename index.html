@@ -93,7 +93,7 @@ function draw(){layer.clearLayers();paint();zones.forEach(z=>{
  if(z.line)tap(L.polyline(z.line,{color:z.wall?"#333":col,weight:z.wall?4:10,opacity:z.state==2?1:.65}),z);
  else if(!z.info)tap(z.c?L.circle(z.c,{...o,radius:z.r}):L.polygon(z.ring,o),z);
  const k=z.info?z.kind:z.cam?"cam":null;
- if(k&&edit!==z)tap(L.marker(z.c||z.at||z.pos,{icon:L.divIcon({iconSize:[z.cat==MOMENT?52:26,26],html:(z.cat==MOMENT?clock:"")+z.color?icons[k].replace('fill="#222"','fill="'+z.color+'"'):icons[k],className:"ico"})}),z)})}
+ if(k&&edit!==z)tap(L.marker(z.c||z.at||z.pos,{icon:L.divIcon({iconSize:[z.cat==MOMENT?52:26,26],html:(z.cat==MOMENT?clock:"")+(z.color?icons[k].replace('fill="#222"','fill="'+z.color+'"'):icons[k]),className:"ico"})}),z)})}
 const TAU=2*Math.PI,mod=a=>((a%TAU)+TAU)%TAU;
 function dot(pt,color){return L.marker(pt,{draggable:true,icon:L.divIcon({className:"ico",iconSize:[44,44],html:`<div style="width:26px;height:26px;margin:6px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 4px #000"></div>`})}).addTo(editor)}
 function camEdit(){const z=edit,shape=L.polygon(z.ring,{color:"#1457d9",fillOpacity:.2,interactive:false}).addTo(editor);
