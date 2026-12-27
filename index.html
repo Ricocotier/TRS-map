@@ -286,7 +286,7 @@ syncCats();draw();
 const owner=new URLSearchParams(location.search).has("edit")||load("owner",false);
 let token=load("token","");
 if(owner)store("owner",true);else["add","save","open","pub"].forEach(i=>$(i).hidden=true);
-const gh=(o={})=>fetch("https://api.github.com/repos/Aymericode/TRS-map/contents/mes-zones.json",{cache:"no-store",...o,headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json",...o.headers}});
+const gh=(o={})=>fetch("https://api.github.com/repos/"+location.hostname.split(".")[0]+"/"+location.pathname.split("/")[1]+"/contents/mes-zones.json",{cache:"no-store",...o,headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json",...o.headers}});
 $("pub").onclick=async()=>{if(!token){token=(prompt("Collez votre jeton GitHub (une seule fois sur cet appareil)")||"").trim();if(!token)return}
  if(!confirm("Publier "+zones.length+" éléments ? La carte en ligne sera remplacée."))return;
  $("pub").disabled=true;
